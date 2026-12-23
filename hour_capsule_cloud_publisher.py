@@ -86,9 +86,12 @@ def resolve_telegram_chat_id() -> str:
     return ""
 
 
+YT_CLIENT_ARGS = ["--extractor-args", "youtube:player_client=android_vr,tv_embedded,web"]
+
+
 def find_candidate_video(existing_yt_ids: set[str]) -> dict | None:
     if YOUTUBE_URL:
-        cmd = ["yt-dlp", "--dump-single-json", "--no-playlist", "--no-warnings", YOUTUBE_URL]
+        cmd = ["yt-dlp", *YT_CLIENT_ARGS, "--dump-single-json", "--no-playlist", "--no-warnings", YOUTUBE_URL]
         out = subprocess.check_output(cmd, text=True, timeout=90)
         info = json.loads(out)
         dur = int(info.get("duration") or 0)
@@ -101,6 +104,7 @@ def find_candidate_video(existing_yt_ids: set[str]) -> dict | None:
     for q in ordered_queries:
         cmd = [
             "yt-dlp",
+            *YT_CLIENT_ARGS,
             "--flat-playlist",
             "--dump-json",
             "--no-warnings",
@@ -125,12 +129,16 @@ def find_candidate_video(existing_yt_ids: set[str]) -> dict | None:
                 url = item.get("url") or f"https://www.youtube.com/watch?v={vid}"
                 if not url.startswith("http"):
                     url = f"https://www.youtube.com/watch?v={vid}"
-                full_out = subprocess.check_output(
-                    ["yt-dlp", "--dump-single-json", "--no-playlist", "--no-warnings", url],
-                    text=True,
-                    timeout=90,
-                )
-                return json.loads(full_out)
+                try:
+                    full_out = subprocess.check_output(
+                        ["yt-dlp", *YT_CLIENT_ARGS, "--dump-single-json", "--no-playlist", "--no-warnings", url],
+                        text=True,
+                        timeout=90,
+                    )
+                    return json.loads(full_out)
+                except Exception as e:
+                    print(f"[SKIP] Candidate {vid} failed metadata check: {e}", flush=True)
+                    continue
     return None
 
 
@@ -176,6 +184,7 @@ def main():
         subprocess.check_call(
             [
                 "yt-dlp",
+                *YT_CLIENT_ARGS,
                 "-f", "bestaudio[ext=m4a]/bestaudio",
                 "--no-playlist",
                 "-o", str(raw_audio) + ".%(ext)s",
