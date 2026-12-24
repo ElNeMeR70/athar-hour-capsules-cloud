@@ -14,6 +14,10 @@ on:
         description: 'Bypass 1-per-day cap for manual run'
         required: false
         default: 'false'
+      max_books:
+        description: 'Number of books to publish in this manual run (default 1)'
+        required: false
+        default: '1'
 
 jobs:
   publish_hour_capsule:
@@ -45,4 +49,5 @@ jobs:
           TG_CHAT_ID: ${{ secrets.TG_CHAT_ID }}
           YOUTUBE_URL: ${{ github.event.inputs.youtube_url }}
           FORCE_RUN: ${{ github.event.inputs.force_run }}
+          MAX_BOOKS: ${{ github.event.inputs.max_books || '1' }}
         run: python hour_capsule_cloud_publisher.py
