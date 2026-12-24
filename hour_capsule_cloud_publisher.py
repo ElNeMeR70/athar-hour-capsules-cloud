@@ -38,12 +38,29 @@ MAX_DURATION_SEC = 21600  # <= 6 hours
 CATALOG_KEY = "hour_capsules_catalog.json"
 
 ARCHIVE_QUERIES = [
-    "كتاب صوتي",
-    "كتاب مسموع",
-    "رواية صوتية",
-    "كتب مسموعة",
-    "audiobook arabic",
+    '"كتاب صوتي"',
+    '"رواية صوتية"',
+    '"كتاب مسموع"',
+    '"رواية مسموعة"',
+    '"كتب صوتية"',
+    '"روايات مسموعة"',
 ]
+
+BLOCKED_KEYWORDS = (
+    "مصحف", "تراويح", "قرآن", "القرآن", "قران", "سورة", "تلاوة", "تلاوه",
+    "أذان", "اذان", "رقية", "رقيه", "أنشودة", "انشودة", "أناشيد", "اناشيد",
+    "دعاء", "أذكار", "اذكار", "خطبة", "خطبه", "رمضان", "الحرم", "الشيخ",
+    "القارئ", "قراءة", "تجويد", "حزب", "جزء عم", "صحيح البخاري", "صحيح مسلم",
+)
+
+
+def is_valid_arabic_audiobook(title: str) -> bool:
+    if not title or not re.search(r"[\u0600-\u06FF]", title):
+        return False
+    low = title.lower()
+    if any(bk in low for bk in BLOCKED_KEYWORDS):
+        return False
+    return True
 
 SEARCH_QUERIES = [
     "كتاب صوتي كامل مسموع تطوير الذات",
@@ -145,6 +162,11 @@ def find_archive_audiobook(existing_ids: set[str]) -> dict | None:
         for doc in docs:
             ia_id = str(doc.get("identifier") or "").strip()
             if not ia_id or f"ia:{ia_id}" in existing_ids:
+                continue
+            raw_t = doc.get("title") or ia_id
+            if isinstance(raw_t, list):
+                raw_t = raw_t[0]
+            if not is_valid_arabic_audiobook(str(raw_t)):
                 continue
             try:
                 meta = requests.get(f"https://archive.org/metadata/{ia_id}", timeout=25).json()
@@ -310,7 +332,7 @@ def main():
             )
             downloaded = next(tmp.glob("raw_audio.*"))
 
-        print("[2/4] Ultra-compressing to M4A (AAC 20k mono 22050Hz +faststart)...", flush=True)
+        print("[2/4] Ultra-heavy compression to M4A (AAC 12k mono 16000Hz +faststart)...", flush=True)
         subprocess.check_call(
             [
                 "ffmpeg",
@@ -319,9 +341,9 @@ def main():
                 "-i", str(downloaded),
                 "-vn",
                 "-c:a", "aac",
-                "-b:a", "20k",
+                "-b:a", "12k",
                 "-ac", "1",
-                "-ar", "22050",
+                "-ar", "16000",
                 "-movflags", "+faststart",
                 str(m4a_path),
             ],
