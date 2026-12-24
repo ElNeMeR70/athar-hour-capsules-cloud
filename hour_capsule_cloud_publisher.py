@@ -33,6 +33,7 @@ TG_CHAT_ID = os.environ.get("TG_CHAT_ID", "")
 YOUTUBE_URL = os.environ.get("YOUTUBE_URL", "").strip()
 YT_COOKIES = os.environ.get("YT_COOKIES", "").strip()
 FORCE_RUN = os.environ.get("FORCE_RUN", "false").lower() == "true"
+MAX_BOOKS = max(1, int(os.environ.get("MAX_BOOKS", "1") or "1"))
 MIN_DURATION_SEC = 3600  # >= 60 minutes
 MAX_DURATION_SEC = 21600  # <= 6 hours
 CATALOG_KEY = "hour_capsules_catalog.json"
@@ -269,19 +270,7 @@ def clean_title(raw_title: str) -> str:
     return re.sub(r"\s+", " ", t).strip() or raw_title.strip()
 
 
-def main():
-    s3 = get_s3()
-    cat = load_catalog(s3)
-    today = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%d")
-
-    if not YOUTUBE_URL and not FORCE_RUN:
-        today_count = sum(1 for b in cat["books"] if b.get("publishedDate") == today)
-        if today_count >= 1:
-            print(f"[SKIP] Already published {today_count} Hour Capsule today ({today}). Max 1/day enforced.")
-            return
-
-    existing_yt_ids = {str(b.get("youtubeId") or "") for b in cat["books"]}
-
+def publish_one(s3, cat: dict, today: str, existing_yt_ids: set[str]) -> bool:
     with tempfile.TemporaryDirectory() as tmpdir:
         tmp = Path(tmpdir)
         cookies_path = None
@@ -292,9 +281,10 @@ def main():
         info = find_candidate_video(existing_yt_ids, cookies_path)
         if not info:
             print("[INFO] No new >=60 min audiobook found in this run.")
-            return
+            return False
 
         vid = str(info["id"])
+        existing_yt_ids.add(vid)
         raw_title = str(info.get("title") or "كتاب صوتي كامل")
         title = clean_title(raw_title)
         author = str(info.get("uploader") or info.get("channel") or "مكتبة أثر الصوتية")
@@ -434,6 +424,34 @@ def main():
                     timeout=20,
                 )
         print(f"=== [DONE] Published {book_id}: {title} ({dur_min}m, {size_mb:.2f} MB) ===", flush=True)
+        return True
+
+
+def main():
+    s3 = get_s3()
+    cat = load_catalog(s3)
+    today = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%d")
+
+    if not YOUTUBE_URL and not FORCE_RUN:
+        today_count = sum(1 for b in cat["books"] if b.get("publishedDate") == today)
+        if today_count >= 1:
+            print(f"[SKIP] Already published {today_count} Hour Capsule today ({today}). Max 1/day enforced.")
+            return
+
+    existing_yt_ids = {str(b.get("youtubeId") or "") for b in cat["books"]}
+    target = 1 if YOUTUBE_URL else MAX_BOOKS
+    published = 0
+    for idx in range(target):
+        print(f"\n=== [BATCH {idx + 1}/{target}] ===", flush=True)
+        try:
+            ok = publish_one(s3, cat, today, existing_yt_ids)
+            if not ok:
+                break
+            published += 1
+        except Exception as e:
+            print(f"[WARN] Batch item {idx + 1} failed: {e}", flush=True)
+            continue
+    print(f"BATCH_FINISHED: published={published}/{target}", flush=True)
 
 
 if __name__ == "__main__":
